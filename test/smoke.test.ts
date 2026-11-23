@@ -175,6 +175,10 @@ describe('API de Gymbro', () => {
       assert.ok(list.body.users.some((u: any) => u.email === 'solgaetmank@gmail.com'));
       assert.ok(list.body.users.every((u: any) => u.role === 'ALUMNO'));
       assert.ok(!JSON.stringify(list.body).includes('passwordHash'));
+      const PRIVATE = ['dni', 'phone', 'emergencyPhone', 'healthInsurance', 'contraindications'];
+      for (const user of list.body.users) {
+        for (const field of PRIVATE) assert.ok(!(field in user), `/api/alumnos no debe incluir ${field}`);
+      }
     });
 
     it('el entrenador no puede hacer check-in (403)', async () => {
@@ -215,6 +219,10 @@ describe('API de Gymbro', () => {
       const active = await api('/api/alumnos/activos', { token: trainerToken });
       assert.equal(active.status, 200);
       assert.ok(active.body.users.some((user: any) => user.id === studentId));
+      const activeStudent = active.body.users.find((user: any) => user.id === studentId);
+      for (const field of ['dni', 'phone', 'emergencyPhone', 'healthInsurance', 'contraindications']) {
+        assert.ok(field in activeStudent, `/activos debe incluir ${field}`);
+      }
 
       const exit = await api('/api/checkins/salida', {
         method: 'POST',

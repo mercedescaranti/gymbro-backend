@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 
 import { prisma } from '../db';
-import { ROUTINE_INCLUDE, toApiRoutine, toPublicUser } from '../serializers';
+import { ROUTINE_INCLUDE, toApiRoutine, toBasicUser, toPublicUser } from '../serializers';
 import { cerrarVisitasVencidas } from '../visits';
 import { firstIssue, parseId, routineSchema, type ItemInput } from '../validation';
 
@@ -15,7 +15,7 @@ alumnosRouter.get('/', async (_req, res) => {
     where: { role: 'ALUMNO' }, // solo alumnos. Los entrenadores no aparecen
     orderBy: { id: 'asc' },
   });
-  res.json({ users: alumnos.map(toPublicUser) });
+  res.json({ users: alumnos.map(toBasicUser) });
 });
 
 // Lista solo a los alumnos con una entrada todavía abierta.

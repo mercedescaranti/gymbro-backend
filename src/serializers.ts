@@ -33,7 +33,10 @@ export const ROUTINE_INCLUDE = {
 } satisfies Prisma.RoutineInclude;
 
 // RoutineWithTree y LogWithExercises: Son tipos que describen el resultado de una consulta con include
+
 // Una rutina con días, bloques e ítems (según ROUTINE_INCLUDE)
+// Sirve para que el compilador sepa cómo es el objeto que devuelve Prisma cuando la consulta usa include.
+
 type RoutineWithTree = Prisma.RoutineGetPayload<{ include: typeof ROUTINE_INCLUDE }>;
 
 // Lista blanca: solo estos campos salen del servidor (nunca passwordHash).
@@ -54,6 +57,24 @@ export function toPublicUser(user: User) {
     emergencyPhone: user.emergencyPhone,
     healthInsurance: user.healthInsurance,
     contraindications: user.contraindications,
+    goal: user.goal,
+  };
+}
+
+// Igual que toPublicUser pero SIN datos privados (dni, phone, emergencyPhone,
+// healthInsurance, contraindications). Para alumnos que no están en el gimnasio.
+export function toBasicUser(user: User) {
+  return {
+    id: user.id,
+    role: user.role,
+    routineId: user.routineId,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email,
+    gender: user.gender,
+    age: user.age,
+    weight: user.weight,
+    height: user.height,
     goal: user.goal,
   };
 }
@@ -94,6 +115,7 @@ export function toApiRoutine(routine: RoutineWithTree) {
 
 
 // Un registro de entrenamiento con su lista exercises
+// Sirve para que el compilador sepa cómo es el objeto que devuelve Prisma cuando la consulta usa include.
 type LogWithExercises = Prisma.WorkoutLogGetPayload<{ include: { exercises: true } }>;
 
 /*

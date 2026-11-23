@@ -129,7 +129,7 @@ export const attendanceSchema = z.object({
 
 // Los parámetros de la URL (?year=2026&month=8) llegan como texto. 
 // z.coerce.number() los convierte a número antes de validar. 
-// year=abc o month=13 → 40
+// year=abc o month=13 → 400
 export const monthQuerySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),

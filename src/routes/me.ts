@@ -16,7 +16,7 @@ export const meRouter = Router();
 meRouter.get('/', async (_req, res) => {
   const user = await prisma.user.findUnique({ where: { id: getAuth(res).userId } });
   if (!user) {
-    return res.status(401).json({ error: 'La cuenta ya no existe' });
+    return res.status(401).json({ error: 'La cuenta ya no existe' }); // cuenta borrada pero token vigente
   }
   res.json({ user: toPublicUser(user) });
 });

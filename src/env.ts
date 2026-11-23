@@ -2,8 +2,6 @@
 
 Carga backend/.env antes de que nadie lea process.env.
 
-Por qué es un archivo aparte: el orden importa. 
-
 env.ts tiene que ejecutarse antes de que alguien lea process.env. 
 
 Los archivos que lo necesitan lo importan en primera línea (import './env' en config.ts y import '../src/env' en seed.ts).
@@ -12,7 +10,7 @@ Los archivos que lo necesitan lo importan en primera línea (import './env' en c
 
 
 try {
-  process.loadEnvFile();
+  process.loadEnvFile(); //  lee el archivo .env de la carpeta desde la que se ejecutó el comando y copia sus valores a process.env
 } catch {
   // Sin archivo .env: se usan las variables que ya tenga el sistema.
 }

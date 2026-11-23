@@ -73,6 +73,7 @@ checkinsRouter.post('/salida', async (req, res) => {
   });
   if (!openVisit && expired) {
     return res
+    
       .status(409)
       .json({ error: `Tu visita se cerró automáticamente a las ${VISIT_MAX_HOURS} horas.` });
   }
