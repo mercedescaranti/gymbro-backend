@@ -16,12 +16,10 @@ if (!config.jwtSecret) {
 // Horas máximas que puede durar una visita abierta; pasado ese tiempo se asume que el alumno salió sin escanear.
 export const VISIT_MAX_HOURS = 3;
 
-// Los datos del gimnasio que valida el check-in: texto del QR, coordenadas, radio de 150 m y zona horaria.
+// Datos globales del check-in: texto de los QR (el mismo para todas las sedes) y zona horaria.
+// Las coordenadas y el radio de cada sede están en la tabla Sede.
 export const GYM = {
   qr: 'GYMBRO_CHECKIN_V1',
   exitQr: 'GYMBRO_CHECKOUT_V1',
-  latitude: -34.6127955,
-  longitude: -58.3661936,
-  radiusMeters: 5000,
   timeZone: 'America/Argentina/Buenos_Aires',
 };

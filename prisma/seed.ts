@@ -6,6 +6,7 @@ import '../src/env';
 import { prisma } from '../src/db';
 import { buildGymVisits } from './seed-data/gymVisits';
 import { routines } from './seed-data/routines';
+import { sedes } from './seed-data/sedes';
 import { users } from './seed-data/users';
 import { workoutLogs } from './seed-data/workoutLogs';
 
@@ -16,6 +17,10 @@ async function main() {
   await prisma.workoutLog.deleteMany();
   await prisma.user.deleteMany();
   await prisma.routine.deleteMany(); // borra en cascada días, bloques e ítems
+  await prisma.sede.deleteMany(); // al final: las visitas ya se borraron (onDelete: Restrict)
+
+  // Las sedes se crean ANTES que los usuarios (entrenadores) y las visitas.
+  await prisma.sede.createMany({ data: sedes });
 
   for (const routine of routines) {
     await prisma.routine.create({
@@ -82,6 +87,7 @@ async function main() {
         contraindications: user.contraindications,
         goal: user.goal,
         routineId: user.id_rutina ?? null,
+        sedeId: user.sedeId ?? null,
       },
     });
   }
@@ -106,7 +112,7 @@ async function main() {
   await prisma.gymVisit.createMany({ data: gymVisits });
 
   console.log(
-    `Seed listo: ${users.length} usuarios, ${routines.length} rutinas, ${workoutLogs.length} registros, ${gymVisits.length} visitas.`
+    `Seed listo: ${sedes.length} sedes, ${users.length} usuarios, ${routines.length} rutinas, ${workoutLogs.length} registros, ${gymVisits.length} visitas.`
   );
 }
 

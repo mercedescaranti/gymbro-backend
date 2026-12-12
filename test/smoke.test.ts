@@ -4,12 +4,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import bcrypt from 'bcryptjs';
+
 import '../src/env';
 import { prisma } from '../src/db';
+import { findNearestSede, findSedeAt } from '../src/geo';
 import { cerrarVisitasVencidas } from '../src/visits';
 
 const BASE = process.env.API_URL ?? 'http://localhost:3000';
-const GYM = { latitude: -34.6127955, longitude: -58.3661936 };
+const GYM = { latitude: -34.6127955, longitude: -58.3661936 }; // coordenadas de la sede 1
+const PRIVATE_FIELDS = ['dni', 'phone', 'emergencyPhone', 'healthInsurance', 'contraindications'];
 const PASSWORD = 'gymbro123';
 
 type ApiResult = { status: number; body: any };
@@ -80,6 +84,52 @@ describe('API de Gymbro', () => {
     const res = await api('/api/health');
     assert.equal(res.status, 200);
     assert.deepEqual(res.body, { ok: true });
+  });
+
+  describe('sedes', () => {
+    it('GET /api/sedes: 200 con la lista para alumno y entrenador, 401 sin token', async () => {
+      assert.equal((await api('/api/sedes')).status, 401);
+
+      const student = await login('solgaetmank@gmail.com');
+      const trainer = await login('entrenadormaniana@gmail.com');
+      for (const token of [student.body.token, trainer.body.token]) {
+        const res = await api('/api/sedes', { token });
+        assert.equal(res.status, 200);
+        assert.deepEqual(
+          res.body.sedes.map((s: any) => s.id),
+          [1, 2, 3]
+        );
+        assert.deepEqual(Object.keys(res.body.sedes[0]).sort(), [
+          'address', 'id', 'latitude', 'longitude', 'name', 'radiusMeters',
+        ]);
+        assert.equal(res.body.sedes[0].latitude, GYM.latitude);
+        assert.equal(res.body.sedes[0].radiusMeters, 2000);
+      }
+    });
+
+    it('findSedeAt: la más cercana, fuera de radio y radios superpuestos', () => {
+      const a = { id: 1, latitude: -34.6, longitude: -58.4, radiusMeters: 150 };
+      const b = { id: 2, latitude: -34.7, longitude: -58.5, radiusMeters: 150 };
+
+      // Dentro del radio de una sola.
+      assert.equal(findSedeAt({ latitude: -34.6001, longitude: -58.4 }, [a, b])?.sede.id, 1);
+      assert.equal(findSedeAt({ latitude: -34.7, longitude: -58.5 }, [b, a])?.sede.id, 2);
+
+      // Fuera de todos los radios: null, pero se sabe cuál es la más cercana y a qué distancia.
+      const far = { latitude: -34.62, longitude: -58.4 };
+      assert.equal(findSedeAt(far, [a, b]), null);
+      const nearest = findNearestSede(far, [a, b]);
+      assert.equal(nearest?.sede.id, 1);
+      assert.ok(nearest!.distance > 150);
+      assert.equal(findNearestSede(far, []), null);
+
+      // Radios superpuestos: gana la más cercana al punto, no la primera de la lista.
+      const wide = { id: 3, latitude: -34.6, longitude: -58.4, radiusMeters: 5000 };
+      const close = { id: 4, latitude: -34.601, longitude: -58.4, radiusMeters: 5000 };
+      const point = { latitude: -34.6008, longitude: -58.4 };
+      assert.equal(findSedeAt(point, [wide, close])?.sede.id, 4);
+      assert.equal(findSedeAt(point, [close, wide])?.sede.id, 4);
+    });
   });
 
   describe('autenticación', () => {
@@ -250,7 +300,10 @@ describe('API de Gymbro', () => {
       visits: { userId: number; enteredAt: Date; exitedAt?: Date }[],
       body: (ids: number[]) => Promise<void>
     ) {
-      const created = await Promise.all(visits.map((data) => prisma.gymVisit.create({ data })));
+      // sedeId es obligatorio: todas las visitas de prueba van a la sede 1.
+      const created = await Promise.all(
+        visits.map((data) => prisma.gymVisit.create({ data: { ...data, sedeId: 1 } }))
+      );
       try {
         await body(created.map((visit) => visit.id));
       } finally {
@@ -330,6 +383,105 @@ describe('API de Gymbro', () => {
         assert.match(exit.body.error, /se cerró automáticamente/);
         assert.equal((await reload(id)).exitedAt?.getTime(), enteredAt.getTime() + 3 * HOUR);
       });
+    });
+
+    it('la entrada en la sede 2 guarda sedeId 2, y /activos filtra por la sede del entrenador', async () => {
+      const sedes = (await api('/api/sedes', { token: trainerToken })).body.sedes;
+      const sede2 = sedes.find((s: any) => s.id === 2);
+      const coords2 = { latitude: sede2.latitude, longitude: sede2.longitude };
+
+      const other = {
+        ...newStudent,
+        email: `sede2.${unique}@example.com`,
+        dni: String((Number(unique.slice(-8)) + 2) % 100_000_000).padStart(8, '2'),
+      };
+      const registered = await api('/api/auth/register', { method: 'POST', body: other });
+      assert.equal(registered.status, 201);
+      const token = registered.body.token;
+      const userId = registered.body.user.id;
+
+      try {
+        const entry = await api('/api/checkins/entrada', {
+          method: 'POST',
+          token,
+          body: { qr: 'GYMBRO_CHECKIN_V1', ...coords2 },
+        });
+        assert.equal(entry.status, 201);
+        assert.equal(entry.body.sede.id, 2);
+        assert.ok(entry.body.visit.enteredAt);
+        const visit = await prisma.gymVisit.findFirstOrThrow({ where: { userId } });
+        assert.equal(visit.sedeId, 2);
+
+        // El entrenador de la sede 1 no lo ve; el de la sede 2 sí, con los datos privados.
+        const fromSede1 = await api('/api/alumnos/activos', { token: trainerToken });
+        assert.ok(!fromSede1.body.users.some((u: any) => u.id === userId));
+
+        const trainer2 = await login('entrenadormaniana.mendoza@gmail.com');
+        assert.equal(trainer2.status, 200);
+        const fromSede2 = await api('/api/alumnos/activos', { token: trainer2.body.token });
+        const seen = fromSede2.body.users.find((u: any) => u.id === userId);
+        assert.ok(seen);
+        for (const field of PRIVATE_FIELDS) assert.ok(field in seen, `/activos debe incluir ${field}`);
+
+        // La salida vale en cualquier sede.
+        const exit = await api('/api/checkins/salida', {
+          method: 'POST',
+          token,
+          body: { qr: 'GYMBRO_CHECKOUT_V1', ...GYM },
+        });
+        assert.equal(exit.status, 200);
+      } finally {
+        await prisma.gymVisit.deleteMany({ where: { userId } });
+      }
+    });
+
+    it('rechaza la entrada lejos de todas las sedes con el mensaje nuevo', async () => {
+      const res = await api('/api/checkins/entrada', {
+        method: 'POST',
+        token: studentToken,
+        body: { qr: 'GYMBRO_CHECKIN_V1', latitude: -34.7, longitude: -58.5 },
+      });
+      assert.equal(res.status, 400);
+      assert.match(
+        res.body.error,
+        /Estás lejos de todas las sedes \(a \d+ m de la más cercana, UCA Puerto Madero\)\. Acercate para registrar\./
+      );
+    });
+
+    it('un entrenador sin sede recibe lista vacía en /activos', async () => {
+      const email = `sinsede.${unique}@example.com`;
+      const trainer = await prisma.user.create({
+        data: {
+          role: 'ENTRENADOR',
+          email,
+          dni: String((Number(unique.slice(-8)) + 3) % 100_000_000).padStart(8, '3'),
+          passwordHash: await bcrypt.hash(PASSWORD, 10),
+          firstName: 'Sin',
+          lastName: 'Sede',
+          gender: 'Masculino',
+          age: 30,
+          weight: 80,
+          height: 180,
+          phone: '3794000002',
+          emergencyPhone: '3794000003',
+          goal: 'Otro',
+        },
+      });
+      try {
+        const { body } = await login(email);
+        const res = await api('/api/alumnos/activos', { token: body.token });
+        assert.equal(res.status, 200);
+        assert.deepEqual(res.body.users, []);
+      } finally {
+        await prisma.user.delete({ where: { id: trainer.id } });
+      }
+    });
+
+    it('no se puede crear una visita sin sedeId', async () => {
+      await assert.rejects(
+        // @ts-expect-error sedeId es obligatorio: el tipo de Prisma ya lo impide al compilar
+        prisma.gymVisit.create({ data: { userId: studentId } })
+      );
     });
 
     it('valida el QR y la ubicación para la entrada y la salida', async () => {

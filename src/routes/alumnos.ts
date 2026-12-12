@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 
+import { getAuth } from '../auth';
 import { prisma } from '../db';
 import { ROUTINE_INCLUDE, toApiRoutine, toBasicUser, toPublicUser } from '../serializers';
 import { cerrarVisitasVencidas } from '../visits';
@@ -18,13 +19,20 @@ alumnosRouter.get('/', async (_req, res) => {
   res.json({ users: alumnos.map(toBasicUser) });
 });
 
-// Lista solo a los alumnos con una entrada todavía abierta.
+// Lista solo a los alumnos con una entrada todavía abierta EN LA SEDE DEL ENTRENADOR.
 alumnosRouter.get('/activos', async (_req, res) => {
   await cerrarVisitasVencidas();
+  const trainer = await prisma.user.findUnique({
+    where: { id: getAuth(res).userId },
+    select: { sedeId: true },
+  });
+  if (trainer?.sedeId == null) {
+    return res.json({ users: [] }); // sin sede asignada: ante la duda, no mostrar datos privados
+  }
   const alumnos = await prisma.user.findMany({
     where: {
       role: 'ALUMNO',
-      gymVisits: { some: { exitedAt: null } },
+      gymVisits: { some: { exitedAt: null, sedeId: trainer.sedeId } },
     },
     orderBy: { id: 'asc' },
   });

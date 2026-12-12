@@ -13,7 +13,7 @@ Beneficios:
 */
 
 
-import type { Prisma, User } from '@prisma/client';
+import type { Prisma, Sede, User } from '@prisma/client';
 
 /*
 Le dice a Prisma: "traeme la rutina con sus días, de cada día sus bloques, de cada bloque sus ítems, todo ordenado por position". 
@@ -79,6 +79,18 @@ export function toBasicUser(user: User) {
   };
 }
 
+
+// Lista blanca de una sede.
+export function toApiSede(sede: Sede) {
+  return {
+    id: sede.id,
+    name: sede.name,
+    address: sede.address,
+    latitude: sede.latitude,
+    longitude: sede.longitude,
+    radiusMeters: sede.radiusMeters,
+  };
+}
 
 // del árbol de tablas a la forma de la API
 export function toApiRoutine(routine: RoutineWithTree) {

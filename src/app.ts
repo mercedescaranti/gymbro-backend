@@ -6,6 +6,7 @@ import { alumnosRouter } from './routes/alumnos';
 import { authRouter } from './routes/auth';
 import { checkinsRouter } from './routes/checkins';
 import { meRouter } from './routes/me';
+import { sedesRouter } from './routes/sedes';
 
 // Aplicacion de express
 export const app = express();
@@ -42,6 +43,7 @@ significa: "para todo pedido cuya ruta empiece con el prefijo, ejecutá estos en
 */
 app.use('/api/auth', authRouter); // entra cualquiera: es donde se obtiene el token
 app.use('/api/me', requireAuth, meRouter); // entra cualquier usuario con sesión
+app.use('/api/sedes', requireAuth, sedesRouter); // cualquier usuario con sesión
 app.use('/api/alumnos', requireAuth, requireRole('ENTRENADOR'), alumnosRouter); // Solo entrenadores
 app.use('/api/checkins', requireAuth, requireRole('ALUMNO'), checkinsRouter); // Solo alumnos
 

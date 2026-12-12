@@ -43,9 +43,22 @@ model User {
   goal              String
   routineId         Int?         @unique
   routine           Routine?     @relation(fields: [routineId], references: [id], onDelete: SetNull)
+  sedeId            Int?         // solo los entrenadores tienen sede
+  sede              Sede?        @relation(fields: [sedeId], references: [id], onDelete: SetNull)
   workoutLogs       WorkoutLog[]
   gymVisits         GymVisit[]
   createdAt         DateTime     @default(now())
+}
+
+model Sede {
+  id           Int        @id @default(autoincrement())
+  name         String     @unique
+  address      String
+  latitude     Float
+  longitude    Float
+  radiusMeters Int        @default(150)
+  visits       GymVisit[]
+  trainers     User[]
 }
 
 model Routine {
@@ -113,10 +126,13 @@ model GymVisit {
   userId    Int
   enteredAt DateTime  @default(now())
   exitedAt  DateTime?
+  sedeId    Int
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sede      Sede      @relation(fields: [sedeId], references: [id], onDelete: Restrict)
 
   @@index([userId, exitedAt])
   @@index([enteredAt])
+  @@index([sedeId, exitedAt])
 }
 
 model WorkoutLogExercise {

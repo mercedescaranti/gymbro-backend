@@ -4,7 +4,7 @@ import { getAuth } from '../auth';
 import { getCatalog } from '../catalog';
 import { GYM, VISIT_MAX_HOURS } from '../config';
 import { prisma } from '../db';
-import { getDistanceInMeters, todayInTimeZone } from '../geo';
+import { findNearestSede, findSedeAt, todayInTimeZone, type Coordinates } from '../geo';
 import { toApiLog } from '../serializers';
 import { cerrarVisitasVencidas, tieneVisitaVencida } from '../visits';
 import { attendanceSchema, checkinSchema, firstIssue } from '../validation';
@@ -12,7 +12,22 @@ import { attendanceSchema, checkinSchema, firstIssue } from '../validation';
 // Solo alumnos (ver app.ts).
 export const checkinsRouter = Router();
 
-function validateAttendance(body: unknown, res: Response, expectedQr: string) {
+// Deduce la sede por GPS: la más cercana dentro de su radio. Si no hay ninguna, responde 400 y devuelve null.
+async function locateSede(res: Response, point: Coordinates) {
+  const sedes = await prisma.sede.findMany({ orderBy: { id: 'asc' } });
+  const match = findSedeAt(point, sedes);
+  if (match) return match.sede;
+
+  const nearest = findNearestSede(point, sedes);
+  res.status(400).json({
+    error: nearest
+      ? `Estás lejos de todas las sedes (a ${Math.round(nearest.distance)} m de la más cercana, ${nearest.sede.name}). Acercate para registrar.`
+      : 'No hay sedes configuradas.',
+  });
+  return null;
+}
+
+async function validateAttendance(body: unknown, res: Response, expectedQr: string) {
   const parsed = attendanceSchema.safeParse(body);
   if (!parsed.success) {
     res.status(400).json({ error: firstIssue(parsed.error) });
@@ -24,23 +39,15 @@ function validateAttendance(body: unknown, res: Response, expectedQr: string) {
     return null;
   }
 
-  const distance = getDistanceInMeters(
-    { latitude: parsed.data.latitude, longitude: parsed.data.longitude },
-    GYM
-  );
-  if (distance > GYM.radiusMeters) {
-    res.status(400).json({
-      error: `Estás lejos del gimnasio (a ${Math.round(distance)} m). Acercate para registrar.`,
-    });
-    return null;
-  }
+  const sede = await locateSede(res, parsed.data);
+  if (!sede) return null;
 
-  return parsed.data;
+  return { ...parsed.data, sede };
 }
 
 // Registra que el alumno entró al gimnasio
 checkinsRouter.post('/entrada', async (req, res) => {
-  const input = validateAttendance(req.body, res, GYM.qr);
+  const input = await validateAttendance(req.body, res, GYM.qr);
   if (!input) return;
 
   const { userId } = getAuth(res);
@@ -53,13 +60,16 @@ checkinsRouter.post('/entrada', async (req, res) => {
     return res.status(409).json({ error: 'Ya tenés una entrada abierta y figurás dentro del gimnasio.' });
   }
 
-  const visit = await prisma.gymVisit.create({ data: { userId } });
-  res.status(201).json({ visit: { enteredAt: visit.enteredAt } });
+  const visit = await prisma.gymVisit.create({ data: { userId, sedeId: input.sede.id } });
+  res.status(201).json({
+    visit: { enteredAt: visit.enteredAt },
+    sede: { id: input.sede.id, name: input.sede.name },
+  });
 });
 
 // Registra que el alumno salió del gimnasio
 checkinsRouter.post('/salida', async (req, res) => {
-  const input = validateAttendance(req.body, res, GYM.exitQr);
+  const input = await validateAttendance(req.body, res, GYM.exitQr);
   if (!input) return;
 
   const { userId } = getAuth(res);
@@ -108,14 +118,8 @@ checkinsRouter.post('/', async (req, res) => {
     return res.status(400).json({ error: 'Este código no corresponde a Gymbro' });
   }
 
-  // calcula la distancia entre la ubicación del cliente y la del gimnasio; si está lejos, no deja registrar.
-  // geo.ts
-  const distance = getDistanceInMeters({ latitude, longitude }, GYM);
-  if (distance > GYM.radiusMeters) {
-    return res.status(400).json({
-      error: `Estás lejos del gimnasio (a ${Math.round(distance)} m). Acercate para registrar.`,
-    });
-  }
+  // Tiene que estar dentro del radio de alguna sede; si está lejos de todas, no deja registrar.
+  if (!(await locateSede(res, { latitude, longitude }))) return;
 
   const { userId } = getAuth(res);
 
